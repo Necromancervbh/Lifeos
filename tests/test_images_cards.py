@@ -53,3 +53,27 @@ def test_allowlist():
     s = Settings(allowed_user_ids=frozenset({5}))
     assert s.is_allowed(5) and not s.is_allowed(6)
     assert Settings(allowed_user_ids=frozenset()).is_allowed(6)
+
+
+async def test_image_studio_slot_returns_none_without_keys():
+    from lifeos.images import ImageStudio
+    assert await ImageStudio(Settings(cf_account_id="", cf_api_token="")).create("x") is None
+
+
+async def test_image_studio_swallows_errors():
+    from lifeos.images import ImageStudio
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(500))) as c:
+        assert await ImageStudio(CF, c).create("x") is None
+
+
+def test_card_with_art_background_and_mood_chart():
+    import io
+    from datetime import date
+    from PIL import Image
+    art = io.BytesIO()
+    Image.new("RGB", (1024, 1024), (10, 120, 200)).save(art, "PNG")
+    png = cards.compatibility_card("A", "B", 70, "vibe", ["x"], "tip", art.getvalue())
+    assert png.startswith(b"\x89PNG")
+    assert cards.compatibility_card("A", "B", 70, "vibe", ["x"], "tip", b"not an image").startswith(b"\x89PNG")
+    chart = cards.mood_chart({"2026-11-20": 4, "2026-11-25": 7.5, "2026-11-27": 9}, date(2026, 11, 27))
+    assert chart.startswith(b"\x89PNG")

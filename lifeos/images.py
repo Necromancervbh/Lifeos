@@ -1,14 +1,23 @@
-"""Image generation with Cloudflare Workers AI (Flux by default)."""
+"""Image generation with Cloudflare Workers AI (Flux by default).
+
+Every feature asks `ImageStudio.create()` for art. Until CF_ACCOUNT_ID and CF_API_TOKEN are set,
+it returns None and features carry on without the image, so adding the keys later just
+switches the art on everywhere.
+"""
 
 from __future__ import annotations
 
 import base64
+import logging
 
 import httpx
 
 from .config import Settings
 
+log = logging.getLogger(__name__)
+
 API = "https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{model}"
+ART_OFF_NOTE = "🎨 AI art will appear here once Cloudflare image generation is set up."
 
 
 class ImageError(RuntimeError):
@@ -45,3 +54,23 @@ async def generate_image(
     if not data.get("success", True) or not image_b64:
         raise ImageError(f"Cloudflare error: {data.get('errors') or data}")
     return base64.b64decode(image_b64)
+
+
+class ImageStudio:
+    def __init__(self, settings: Settings, client: httpx.AsyncClient | None = None):
+        self.s = settings
+        self.client = client
+
+    @property
+    def enabled(self) -> bool:
+        return self.s.images_enabled
+
+    async def create(self, prompt: str) -> bytes | None:
+        """Art bytes, or None when image generation is off or fails (never raises)."""
+        if not self.enabled or not prompt:
+            return None
+        try:
+            return await generate_image(self.s, prompt, self.client)
+        except Exception:
+            log.exception("image generation failed")
+            return None
