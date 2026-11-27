@@ -1,5 +1,7 @@
 # LifeOS 💛
 
+[![tests](https://github.com/Necromancervbh/lifeos/actions/workflows/tests.yml/badge.svg)](https://github.com/Necromancervbh/lifeos/actions/workflows/tests.yml)
+
 An AI relationship and social coach that lives in Telegram. It remembers you and the people in your life, reads chat screenshots, suggests replies, and makes shareable cards and AI art.
 
 > **You stay in control.** LifeOS suggests; you read, edit and send every message yourself. It's built to help you be honest and confident, never to manipulate anyone.
@@ -18,11 +20,14 @@ An AI relationship and social coach that lives in Telegram. It remembers you and
 | 📈 **Mood Mirror** | Journal mode logs your mood, `/mood` charts it, and `/week` (plus an automatic Sunday recap) spots patterns |
 | 💕 **Compatibility card** | `/card Priya` gives you a shareable image card |
 | 💡 **Date planner** | `/date Priya` suggests 3 ideas based on what you both like |
+| 🎁 **Gift Genius** | `/gift Priya birthday under ₹1500` gives 5 personal gift ideas |
+| 🎙️ **Voice notes** | Talk instead of type (Cloudflare Whisper) |
+| 🔒 **Your data** | `/export` downloads everything as JSON; `/forgetme` deletes it |
 | 🎨 **AI art** | `/art`, plus art backgrounds for cards, weekly recaps and date ideas |
 
-### AI art slots
+### Cloudflare slots (AI art + voice)
 
-Image generation runs on **Cloudflare Workers AI** (Flux). Until `CF_ACCOUNT_ID` and `CF_API_TOKEN` are set, every feature still works and just skips the art:
+Image generation (Flux) and voice transcription (Whisper) run on **Cloudflare Workers AI**. Until `CF_ACCOUNT_ID` and `CF_API_TOKEN` are set, every feature still works and just skips those parts:
 
 | Feature | With Cloudflare keys | Without |
 |---|---|---|
@@ -30,6 +35,7 @@ Image generation runs on **Cloudflare Workers AI** (Flux). Until `CF_ACCOUNT_ID`
 | `/week` | Mood chart + recap + "your week as art" | Mood chart + recap |
 | `/date` | Ideas with a visual of the best one | Ideas as text |
 | `/art` | Generates the artwork | Explains that art is coming soon |
+| 🎙️ Voice notes | Transcribed and answered | Asks you to type instead |
 
 Add the two keys to `.env` and restart the bot. Nothing else needs to change.
 
@@ -39,6 +45,7 @@ Add the two keys to `.env` and restart the bot. Nothing else needs to change.
 Telegram ─▶ bot.py ─▶ brain.py ──▶ Claude API (chat, screenshots, memory, feedback, recaps)
                 │          └────▶ images.py ─▶ Cloudflare Workers AI (Flux)   [optional]
                 ├─▶ db.py (SQLite: you, people, facts, journal, chat history)
+                ├─▶ voice.py ─▶ Cloudflare Workers AI (Whisper)       [optional]
                 ├─▶ cards.py (Pillow-drawn cards and mood charts)
                 └─▶ scheduler.py (daily nudges, evening check-ins, Sunday recap)
 ```
@@ -62,6 +69,8 @@ python main.py
 
 Open your bot in Telegram and send `/start`.
 
+**Run it 24/7:** see [DEPLOY.md](DEPLOY.md) for Railway, Fly.io or Docker on any server.
+
 ## Commands
 
 ```
@@ -73,7 +82,8 @@ Open your bot in Telegram and send `/start`.
 /nudges on|off   /checkin on|off                 reminders and evening check-ins
 /mood   /week                                    Mood Mirror chart and recap
 /card <name>   /date <name>   /art <idea>        fun stuff
-/forget <name>   /forgetme   /reset              privacy
+/gift <name> [occasion, budget]                  gift ideas
+/export   /forget <name>   /forgetme   /reset    privacy
 ```
 
 ## Configuration
@@ -87,6 +97,8 @@ Open your bot in Telegram and send `/start`.
 | `TIMEZONE` | `Asia/Kolkata` | Used for reminders and journal dates |
 | `NUDGE_HOUR` / `CHECKIN_HOUR` | `11` / `21` | When daily nudges and check-ins go out |
 | `NUDGE_AFTER_DAYS` | `14` | Days of silence before a keep-in-touch nudge |
+| `DAILY_LIMIT` | `150` | Max Claude-powered actions per user per day (`0` = unlimited) |
+| `CF_STT_MODEL` | `@cf/openai/whisper-large-v3-turbo` | Workers AI speech-to-text model |
 
 ## Development
 
@@ -103,7 +115,6 @@ Everything (memories, journal, chat) is stored in a local SQLite file you contro
 
 ## Roadmap
 
-- [ ] Host 24/7 (Railway / Fly.io / a small VPS)
-- [ ] Voice notes: talk instead of type
 - [ ] Web dashboard for memories and mood history
-- [ ] Gift Genius: gift ideas from what you know about someone
+- [ ] Voice replies (LifeOS talks back)
+- [ ] Group-chat summarizer

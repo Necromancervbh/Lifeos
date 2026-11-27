@@ -109,6 +109,14 @@ remembered about both of them. Give 3 varied ideas (at least one low-budget), ea
 their interests, with a short "why it fits". Also write an image prompt (no people's faces, no \
 text) that visualises the best idea."""
 
+GIFT = """\
+You are a thoughtful gift advisor. Suggest 5 personal gift ideas for someone in the user's life, \
+based only on what is remembered about them and the occasion/budget given. Mix price points \
+(include at least one handmade or experience gift), keep each to one line with a short "why it \
+fits", and use Indian rupees (₹) for rough prices unless the user says otherwise. Plain \
+Telegram-friendly text, no headings. If you know very little about them, say so and suggest \
+one question the user could find out."""
+
 NUDGE = """\
 You help the user keep in touch with people they care about. Write ONE short, natural message \
 the user could send to the person, based on what you know about them. Sound casual and genuine, \

@@ -223,6 +223,14 @@ class Brain:
             effort=self.s.claude_effort,
         )
 
+    async def gift_ideas(self, user_facts: list[str], person, occasion: str) -> str:
+        return await self._write(
+            prompts.GIFT,
+            f"Occasion / budget: {occasion or 'not specified'}\n\n"
+            f"About {person.name}:\n{_bullets(person.facts)}\n\nAbout the user (the giver):\n{_bullets(user_facts)}",
+            effort=self.s.claude_effort,
+        )
+
     async def nudge_message(self, style: str | None, person, reason: str) -> str:
         return await self._write(
             prompts.NUDGE,

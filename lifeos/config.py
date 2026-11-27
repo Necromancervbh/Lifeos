@@ -29,6 +29,9 @@ class Settings:
     cf_image_model: str = field(
         default_factory=lambda: _env("CF_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell")
     )
+    cf_stt_model: str = field(
+        default_factory=lambda: _env("CF_STT_MODEL", "@cf/openai/whisper-large-v3-turbo")
+    )
     db_path: str = field(default_factory=lambda: _env("DB_PATH", "lifeos.db"))
     allowed_user_ids: frozenset[int] = field(
         default_factory=lambda: _ids(_env("ALLOWED_USER_IDS", ""))
@@ -37,6 +40,7 @@ class Settings:
     nudge_hour: int = field(default_factory=lambda: int(_env("NUDGE_HOUR", "11")))
     checkin_hour: int = field(default_factory=lambda: int(_env("CHECKIN_HOUR", "21")))
     nudge_after_days: int = field(default_factory=lambda: int(_env("NUDGE_AFTER_DAYS", "14")))
+    daily_limit: int = field(default_factory=lambda: int(_env("DAILY_LIMIT", "150")))  # 0 = unlimited
 
     @property
     def tz(self) -> ZoneInfo:

@@ -1,0 +1,33 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t lifeos .
+      - name: Smoke test the image
+        run: |
+          docker run --rm --entrypoint python lifeos -c "import lifeos.bot, shutil; assert shutil.which('ffmpeg'); print('ok')"
+          # with no token the bot must exit with a clear error, not crash
+          docker run --rm lifeos 2>&1 | grep -q "TELEGRAM_BOT_TOKEN is missing"

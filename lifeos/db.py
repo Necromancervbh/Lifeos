@@ -52,6 +52,12 @@ CREATE TABLE IF NOT EXISTS journal (
     emotions   TEXT NOT NULL DEFAULT '[]',          -- JSON list
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS usage (
+    user_id INTEGER NOT NULL,
+    day     TEXT NOT NULL,
+    count   INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, day)
+);
 CREATE INDEX IF NOT EXISTS idx_messages_user ON messages(user_id, id);
 CREATE INDEX IF NOT EXISTS idx_journal_user ON journal(user_id, day);
 """
@@ -302,7 +308,7 @@ class Memory:
 
     def forget_everything(self, user_id: int) -> None:
         with self.conn:
-            for table in ("facts", "people", "messages", "journal"):
+            for table in ("facts", "people", "messages", "journal", "usage"):
                 self.conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
             self.conn.execute("UPDATE users SET style = NULL WHERE id = ?", (user_id,))
 
@@ -335,6 +341,43 @@ class Memory:
                 "SELECT 1 FROM journal WHERE user_id = ? AND day = ?", (user_id, day.isoformat())
             ).fetchone()
         )
+
+    # --- usage cap -------------------------------------------------------
+    def use(self, user_id: int, day: date, limit: int) -> bool:
+        """Count one Claude-powered action. False if the daily limit is reached (0 = unlimited)."""
+        row = self.conn.execute(
+            "SELECT count FROM usage WHERE user_id = ? AND day = ?", (user_id, day.isoformat())
+        ).fetchone()
+        if limit and row and row["count"] >= limit:
+            return False
+        with self.conn:
+            self.conn.execute(
+                "INSERT INTO usage (user_id, day, count) VALUES (?, ?, 1) "
+                "ON CONFLICT(user_id, day) DO UPDATE SET count = count + 1",
+                (user_id, day.isoformat()),
+            )
+        return True
+
+    # --- export ----------------------------------------------------------
+    def export(self, user_id: int) -> dict:
+        u = self.user(user_id)
+        journal = self.conn.execute(
+            "SELECT day, entry, mood, emotions FROM journal WHERE user_id = ? ORDER BY id", (user_id,)
+        ).fetchall()
+        return {
+            "name": u.name if u else None,
+            "texting_style": u.style if u else None,
+            "about_you": self.user_facts(user_id),
+            "people": [
+                {"name": p.name, "birthday_mm_dd": p.birthday, "last_contact": p.last_contact, "facts": p.facts}
+                for p in self.list_people(user_id)
+            ],
+            "journal": [
+                {"day": r["day"], "entry": r["entry"], "mood": r["mood"], "emotions": json.loads(r["emotions"])}
+                for r in journal
+            ],
+            "recent_chat": self.recent_messages(user_id, limit=200),
+        }
 
     # --- context for Claude ---------------------------------------------
     def memory_context(self, user_id: int, today: date | None = None) -> str:

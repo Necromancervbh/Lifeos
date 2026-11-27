@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 from datetime import date, datetime, timedelta
@@ -25,6 +26,7 @@ from .config import Settings
 from .db import Memory
 from .images import ART_OFF_NOTE, ImageStudio
 from .scheduler import Jobs
+from .voice import VOICE_OFF_NOTE, Transcriber
 
 log = logging.getLogger(__name__)
 TELEGRAM_LIMIT = 4000
@@ -62,7 +64,11 @@ Just talk to me about anything: a crush, a fight with a friend, what to text bac
 🎉 Fun
 /card <name> - compatibility card
 /date <name> - date ideas
+/gift <name> [occasion, budget] - gift ideas
 /art <idea> - AI artwork
+🎙️ Voice notes work too
+
+🔒 /export - download everything I know about you
 
 I suggest, you decide: you always send your own messages. 💛"""
 
@@ -120,9 +126,17 @@ def valid_mm_dd(value: str | None) -> bool:
 
 
 class LifeOSBot:
-    def __init__(self, settings: Settings, memory: Memory, brain: Brain, studio: ImageStudio | None = None):
+    def __init__(
+        self,
+        settings: Settings,
+        memory: Memory,
+        brain: Brain,
+        studio: ImageStudio | None = None,
+        transcriber: Transcriber | None = None,
+    ):
         self.s, self.mem, self.brain = settings, memory, brain
         self.studio = studio or ImageStudio(settings)
+        self.transcriber = transcriber or Transcriber(settings)
         self.jobs = Jobs(self)
 
     def today(self) -> date:
@@ -136,6 +150,15 @@ class LifeOSBot:
                 await update.effective_message.reply_text("Sorry, this LifeOS bot is private.")
             raise ApplicationHandlerStop
         self.mem.ensure_user(user.id, user.first_name)
+
+    async def _budget(self, update: Update) -> bool:
+        """Count a Claude-powered action against the daily cap."""
+        if self.mem.use(update.effective_user.id, self.today(), self.s.daily_limit):
+            return True
+        await update.effective_message.reply_text(
+            "You've hit today's LifeOS limit 🔋 (it keeps API costs in check). See you tomorrow!"
+        )
+        return False
 
     @staticmethod
     async def _say(update: Update, text: str) -> None:
@@ -165,6 +188,8 @@ class LifeOSBot:
             log.exception("memory extraction failed")
 
     async def _respond(self, update: Update, context, text: str, image: bytes | None) -> None:
+        if not await self._budget(update):
+            return
         uid = update.effective_user.id
         user = self.mem.user(uid)
         await update.effective_chat.send_chat_action(ChatAction.TYPING)
@@ -239,6 +264,8 @@ class LifeOSBot:
         if not any(m["role"] == "user" for m in transcript):
             await update.effective_message.reply_text("Practice ended. You didn't send anything, so no score this time!")
             return
+        if not await self._budget(update):
+            return
         await update.effective_chat.send_chat_action(ChatAction.TYPING)
         try:
             fb = await self.brain.practice_feedback(scenario, transcript)
@@ -294,6 +321,8 @@ class LifeOSBot:
                 "and I'll learn to write suggestions that sound like you.\n\n"
                 "Example:\n/style\nhaha no way 😂\nbro i'm literally outside\nkal milte hai then"
             ))
+            return
+        if not await self._budget(update):
             return
         await update.effective_chat.send_chat_action(ChatAction.TYPING)
         try:
@@ -392,6 +421,8 @@ class LifeOSBot:
         return True
 
     async def week(self, update: Update, context) -> None:
+        if not await self._budget(update):
+            return
         await update.effective_chat.send_chat_action(ChatAction.TYPING)
         try:
             await self.send_weekly(context.bot, update.effective_user.id)
@@ -412,7 +443,7 @@ class LifeOSBot:
     async def card(self, update: Update, context) -> None:
         uid = update.effective_user.id
         person = await self._person_arg(update, "/card <name>, e.g. /card Priya")
-        if person is None:
+        if person is None or not await self._budget(update):
             return
         await update.effective_chat.send_chat_action(ChatAction.UPLOAD_PHOTO)
         me = update.effective_user.first_name or "You"
@@ -429,7 +460,7 @@ class LifeOSBot:
     async def date(self, update: Update, context) -> None:
         uid = update.effective_user.id
         person = await self._person_arg(update, "/date <name>, e.g. /date Priya")
-        if person is None:
+        if person is None or not await self._budget(update):
             return
         await update.effective_chat.send_chat_action(ChatAction.TYPING)
         try:
@@ -445,6 +476,39 @@ class LifeOSBot:
         else:
             await self._say(update, text)
 
+    async def gift(self, update: Update, context) -> None:
+        uid = update.effective_user.id
+        raw = command_text(update)
+        # longest known name at the start wins: "/gift Riya Sharma birthday under 1000"
+        person, occasion = None, ""
+        for p in sorted(self.mem.list_people(uid), key=lambda p: -len(p.name)):
+            if raw.lower() == p.name.lower() or raw.lower().startswith(p.name.lower() + " "):
+                person, occasion = p, raw[len(p.name):].strip(" ,")
+                break
+        if person is None:
+            await update.effective_message.reply_text(
+                ("I don't know them yet. Tell me about them first!\n" if raw else "")
+                + "Usage: /gift <name> [occasion, budget], e.g. /gift Priya birthday under ₹1500"
+            )
+            return
+        if not await self._budget(update):
+            return
+        await update.effective_chat.send_chat_action(ChatAction.TYPING)
+        try:
+            ideas = await self.brain.gift_ideas(self.mem.user_facts(uid), person, occasion)
+        except Exception:
+            log.exception("gift failed")
+            await update.effective_message.reply_text("Couldn't think of gifts right now, try again?")
+            return
+        await self._say(update, f"🎁 Gift ideas for {person.name}\n\n{ideas}")
+
+    async def export(self, update: Update, context) -> None:
+        data = json.dumps(self.mem.export(update.effective_user.id), ensure_ascii=False, indent=2)
+        await update.effective_message.reply_document(
+            data.encode(), filename=f"lifeos-export-{self.today().isoformat()}.json",
+            caption="🔒 Everything LifeOS knows about you. /forgetme deletes it all.",
+        )
+
     async def art(self, update: Update, context) -> None:
         request = command_text(update)
         if not request:
@@ -452,6 +516,8 @@ class LifeOSBot:
             return
         if not self.studio.enabled:
             await update.effective_message.reply_text(ART_OFF_NOTE)
+            return
+        if not await self._budget(update):
             return
         await update.effective_chat.send_chat_action(ChatAction.UPLOAD_PHOTO)
         try:
@@ -468,6 +534,21 @@ class LifeOSBot:
     # --- messages --------------------------------------------------------
     async def on_text(self, update: Update, context) -> None:
         await self._respond(update, context, update.effective_message.text, None)
+
+    async def on_voice(self, update: Update, context) -> None:
+        if not self.transcriber.enabled:
+            await update.effective_message.reply_text(VOICE_OFF_NOTE)
+            return
+        msg = update.effective_message
+        await update.effective_chat.send_chat_action(ChatAction.TYPING)
+        audio = msg.voice or msg.audio
+        data = bytes(await (await audio.get_file()).download_as_bytearray())
+        text = await self.transcriber.transcribe(data)
+        if not text:
+            await msg.reply_text("I couldn't make that out 🙉 Could you try again or type it?")
+            return
+        await msg.reply_text(f"🎙️ “{text}”")
+        await self._respond(update, context, text, None)
 
     async def on_image(self, update: Update, context) -> None:
         msg = update.effective_message
@@ -494,7 +575,9 @@ class LifeOSBot:
             ("week", "Weekly recap"),
             ("card", "Compatibility card"),
             ("date", "Date ideas"),
+            ("gift", "Gift ideas"),
             ("art", "AI artwork"),
+            ("export", "Download your data"),
             ("help", "Everything I can do"),
         ])
 
@@ -520,11 +603,14 @@ class LifeOSBot:
             ("week",): self.week,
             ("card",): self.card,
             ("date",): self.date,
+            ("gift",): self.gift,
+            ("export",): self.export,
             ("art",): self.art,
         }
         for names, handler in commands.items():
             app.add_handler(CommandHandler(list(names), handler))
         app.add_handler(MessageHandler(filters.PHOTO | filters.Document.IMAGE, self.on_image))
+        app.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, self.on_voice))
         app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.on_text))
         self.jobs.schedule(app)
         return app

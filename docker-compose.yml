@@ -1,0 +1,12 @@
+services:
+  lifeos:
+    build: .
+    env_file: .env
+    environment:
+      DB_PATH: /data/lifeos.db
+    volumes:
+      - lifeos-data:/data
+    restart: unless-stopped
+
+volumes:
+  lifeos-data:
